@@ -977,6 +977,460 @@ class t2_3(RegisteredIntermediate):
         )
 
 
+# GP addition
+
+class t3_3(RegisteredIntermediate):
+    """Third order MP triple amplitude"""
+    _itmd_type = "t_amplitude"
+    _order = 3
+    _default_idx = ("i","j","k","a","b","c")
+
+    @cached_member
+    def _build_expanded_itmd(self, fully_expand: bool = True) -> ItmdExpr:
+        i, j, k, a, b, c = get_symbols(self.default_idx)
+        # generate additional contracted indices (2o / 2v)
+        l, m, d, e = get_symbols('lmde')
+        # other intermediate class instances
+        _t1_2 = self._registry['t_amplitude']['t1_2']
+        _t2_2 = self._registry['t_amplitude']['t2_2']
+        _t3_2 = self._registry['t_amplitude']['t3_2']
+        _t4_2 = self._registry['t_amplitude']['t4_2']
+        if fully_expand :
+            _t1_2 = _t1_2.expand_itmd
+            _t2_2 = _t2_2.expand_itmd
+            _t3_2 = _t3_2.expand_itmd
+            _t4_2 = _t4_2.expand_itmd
+        else :
+            _t1_2 = _t1_2.tensor
+            _t2_2 = _t2_2.tensor
+            _t3_2 = _t3_2.tensor
+            _t4_2 = _t4_2.tensor
+        # build the t3_3 amplitude
+        denom = Add(
+            orb_energy(i), orb_energy(j), orb_energy(k),
+            -orb_energy(a), -orb_energy(b), -orb_energy(c)
+        )
+        itmd = S.Zero
+        # (1 - P_ik - P_jk) (1 - P_ac - P_bc) <ij||ab> t_k^c(2)
+        ampl = _t1_2(indices=(k, c), wrap_result=True) ### check
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((i, j, a, b))
+        itmd += Add(
+            base.inner,
+            -base.copy().permute((i, k)).inner,
+            -base.copy().permute((j, k)).inner,
+            -base.copy().permute((a, c)).inner,
+            -base.copy().permute((b, c)).inner,
+            base.copy().permute((i, k), (a, c)).inner,
+            base.copy().permute((i, k), (b, c)).inner,
+            base.copy().permute((j, k), (a, c)).inner,
+            base.copy().permute((j, k), (b, c)).inner
+        )
+        # (1 - P_ij - P_ik) (1 - P_ac - P_bc) <id||ab> t_jk^cd(2)
+        ampl = _t2_2(indices=(j, k, c, d), wrap_result=True) ### check
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((i, d, a, b))
+        itmd += Add(
+            base.inner,
+            -base.copy().permute((i, j)).inner,
+            -base.copy().permute((i, k)).inner,
+            -base.copy().permute((a, c)).inner,
+            -base.copy().permute((b, c)).inner,
+            base.copy().permute((i, j), (a, c)).inner,
+            base.copy().permute((i, j), (b, c)).inner,
+            base.copy().permute((i, k), (a, c)).inner,
+            base.copy().permute((i, k), (b, c)).inner
+        )
+        # (1 - P_ik - P_jk) (1 - P_ab - P_ac) <ij||la> t_kl^bc(2)
+        ampl = _t2_2(indices=(k, l, b, c), wrap_result=True) ### check
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((i, j, l, a))
+        itmd += Add(
+            base.inner,
+            -base.copy().permute((i, k)).inner,
+            -base.copy().permute((j, k)).inner,
+            -base.copy().permute((a, b)).inner,
+            -base.copy().permute((a, c)).inner,
+            base.copy().permute((i, k), (a, b)).inner,
+            base.copy().permute((i, k), (a, c)).inner,
+            base.copy().permute((j, k), (a, b)).inner,
+            base.copy().permute((j, k), (a, c)).inner
+        )
+        # 0.5 * (1 - P_ac - P_bc) <ab||de> t_ijk^cde(2)
+        ampl = _t3_2(indices=(i, j, k, c, d, e), wrap_result=True) ### check
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((a, b, d, e))
+        itmd += Add(
+            Rational(1, 2) * base.inner,
+            -Rational(1, 2) * base.copy().permute((a, c)).inner,
+            -Rational(1, 2) * base.copy().permute((b, c)).inner
+        )
+        # 0.5 * (1 - P_ik - P_jk) <ij||lm> t_klm^abc
+        ampl = _t3_2(indices=(k, l, m, a, b, c), wrap_result=True) ### check
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((i, j, l, m))
+        itmd += Add(
+            Rational(1, 2) * base.inner,
+            -Rational(1, 2) * base.copy().permute((i, k)).inner,
+            -Rational(1, 2) * base.copy().permute((j, k)).inner
+        )
+        # - (1 - P_ij - P_ik) (1 - P_ab - P_ac) <id||la> t_jkl^bcd
+        ampl = _t3_2(indices=(j, k, l, b, c, d), wrap_result=True) ### check
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((i, d, l, a))
+        itmd -= Add(
+            base.inner,
+            -base.copy().permute((i, j)).inner,
+            -base.copy().permute((i, k)).inner,
+            -base.copy().permute((a, b)).inner,
+            -base.copy().permute((a, c)).inner,
+            base.copy().permute((i, j), (a, b)).inner,
+            base.copy().permute((i, j), (a, c)).inner,
+            base.copy().permute((i, k), (a, b)).inner,
+            base.copy().permute((i, k), (a, c)).inner
+        )
+        # - 0.5 * (1 - P_ab - P_ac) <la||de> t_ijkl^bcde
+        ampl = _t4_2(indices=(i, j, k, l, b, c, d, e), wrap_result=True) ### check
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((l, a, d, e))
+        itmd -= Add(
+            Rational(1, 2) * base.inner,
+            -Rational(1, 2) * base.copy().permute((a, b)).inner,
+            -Rational(1, 2) * base.copy().permute((a, c)).inner
+        )
+        # - 0.5 * (1 - P_ij - P_ik) <lm||id> t_jklm^abcd
+        ampl = _t4_2(indices=(j, k, l, m, a, b, c, d), wrap_result=True) ### check
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((l, m, i, d))
+        itmd -= Add(
+            Rational(1, 2) * base.inner,
+            -Rational(1, 2) * base.copy().permute((i, j)).inner,
+            -Rational(1, 2) * base.copy().permute((i, k)).inner
+        )
+        # minimize the number of contracted indices
+        target = (i, j, k, a, b, c)
+        if fully_expand:
+            itmd = ExprContainer(itmd, target_idx=target)
+            itmd = itmd.substitute_contracted().inner
+            contracted = tuple(sorted(
+                [s for s in itmd.atoms(Index) if s not in target],
+                key=sort_idx_canonical
+            ))
+        else:
+            contracted = (l, m, d, e)
+        return ItmdExpr(itmd * S.One / denom, target, contracted)
+
+    def _build_tensor(self, indices) -> Expr:
+        return Amplitude(
+            f"{tensor_names.gs_amplitude}3", indices[3:], indices[:3]
+        )
+
+
+class t4_3(RegisteredIntermediate):
+    """Third order MP quadruple amplitude"""
+    _itmd_type = "t_amplitude"
+    _order = 3
+    _default_idx = ("i","j","k","l","a","b","c","d")
+
+    @cached_member
+    def _build_expanded_itmd(self, fully_expand: bool = True) -> ItmdExpr:
+        i, j, k, l, a, b, c, d = get_symbols(self.default_idx)
+        # generate additional contracted indices (1o / 1v)
+        m, n, e, f = get_symbols('mnef')
+        # other intermediate class instances
+        _t2_2 = self._registry['t_amplitude']['t2_2']
+        _t3_2 = self._registry['t_amplitude']['t3_2']
+        _t4_2 = self._registry['t_amplitude']['t4_2']
+        if fully_expand :
+            _t2_2 = _t2_2.expand_itmd
+            _t3_2 = _t3_2.expand_itmd
+            _t4_2 = _t4_2.expand_itmd
+        else :
+            _t2_2 = _t2_2.tensor
+            _t3_2 = _t3_2.tensor
+            _t4_2 = _t4_2.tensor
+        # build the amplitude
+        denom = Add(
+            orb_energy(i), orb_energy(j), orb_energy(k), orb_energy(l),
+            -orb_energy(a), -orb_energy(b), -orb_energy(c), -orb_energy(d)
+        )
+        itmd = S.Zero
+        # - (1 - P_ik - P_il - P_jk - P_jl + P_ik*P_jl) *
+        # (1 - P_ac - P_ad - P_bc - P_bd + P_ac*P_bd) *
+        # t^ab_ij(2) * <kl||cd>
+        ampl = _t2_2(indices=(i, j, a, b))
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((k, l, c, d))
+        v_permutations = {tuple(tuple()): 1, ((a, c),): -1, ((a, d),): -1,
+                          ((b, c),): -1, ((b, d),): -1, ((a, c), (b, d)): +1}
+        o_permutations = {tuple(tuple()): 1, ((i, k),): -1, ((i, l),): -1,
+                          ((j, k),): -1, ((j, l),): -1, ((i, k), (j, l)): +1}
+        for (o_perms, o_factor), (v_perms, v_factor) in \
+                itertools.product(o_permutations.items(),
+                                  v_permutations.items()):
+            perms = o_perms + v_perms
+            itmd -= Mul(o_factor, v_factor, base.copy().permute(*perms).inner)
+        # - (1 - P_il - P_jl - P_kl) *
+        # (1 - P_ac - P_ad - P_bc - P_bd + P_ac*P_bd) *
+        # t^abe_ijk(2) * <le||cd>
+        ampl = _t3_2(indices=(i, j, k, a, b, e))
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((l, e, c, d))
+        v_permutations = {tuple(tuple()): 1, ((a, c),): -1, ((a, d),): -1,
+                          ((b, c),): -1, ((b, d),): -1, ((a, c), (b, d)): +1}
+        o_permutations = {tuple(tuple()): 1, ((i, l),): -1, ((j, l),): -1,
+                          ((k, l),): -1}
+        for (o_perms, o_factor), (v_perms, v_factor) in \
+                itertools.product(o_permutations.items(),
+                                  v_permutations.items()):
+            perms = o_perms + v_perms
+            itmd -= Mul(o_factor, v_factor, base.copy().permute(*perms).inner)
+        # - (1 - P_ik - P_il - P_jk - P_jl + P_ik*P_jl) *
+        # (1 - P_ad - P_bd - P_cd) *
+        # t^abc_ijm(2) * <kl||md>
+        ampl = _t3_2(indices=(i, j, m, a, b, c))
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((k, l, m, d))
+        v_permutations = {tuple(tuple()): 1, ((a, d),): -1, ((b, d),): -1,
+                          ((c, d),): -1}
+        o_permutations = {tuple(tuple()): 1, ((i, k),): -1, ((i, l),): -1,
+                          ((j, k),): -1, ((j, l),): -1, ((i, k), (j, l)): +1}
+        for (o_perms, o_factor), (v_perms, v_factor) in \
+                itertools.product(o_permutations.items(),
+                                  v_permutations.items()):
+            perms = o_perms + v_perms
+            itmd -= Mul(o_factor, v_factor, base.copy().permute(*perms).inner)
+        # - (1 - P_il - P_jl - P_kl) * (1 - P_ad - P_bd - P_cd) *
+        # t^abce_ijkm(2) * <le||md>
+        ampl = _t4_2(indices=(i, j, k, m, a, b, c, e))
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((l, e, m, d))
+        v_permutations = {tuple(tuple()): 1, ((a, d),): -1, ((b, d),): -1,
+                          ((c, d),): -1}
+        o_permutations = {tuple(tuple()): 1, ((i, l),): -1, ((j, l),): -1,
+                          ((k, l),): -1}
+        for (o_perms, o_factor), (v_perms, v_factor) in \
+                itertools.product(o_permutations.items(),
+                                  v_permutations.items()):
+            perms = o_perms + v_perms
+            itmd -= Mul(o_factor, v_factor, base.copy().permute(*perms).inner)
+        # + 0.5 * (1 - P_ij - P_il - P_jk - P_kl + P_ij*P_kl) *
+        # t^abcd_ikmn(2) * <jl||mn>
+        ampl = _t4_2(indices=(i, k, m, n, a, b, c, d))
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((j, l, m, n))
+        itmd += Add(
+            Rational(1, 2) * base.inner,
+            -Rational(1, 2) * base.copy().permute((i, j)).inner,
+            -Rational(1, 2) * base.copy().permute((i, l)).inner,
+            -Rational(1, 2) * base.copy().permute((j, k)).inner,
+            -Rational(1, 2) * base.copy().permute((k, l)).inner,
+            Rational(1, 2) * base.copy().permute((i, j), (k, l)).inner,
+        )
+        # + 0.5 * (1 - P_ab - P_ad - P_bc - P_cd + P_ab*P_cd) *
+        # t^acef_ijkl(2) * <bd||ef>
+        ampl = _t4_2(indices=(i, j, k, l, a, c, e, f))
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((b, d, e, f))
+        itmd += Add(
+            Rational(1, 2) * base.inner,
+            -Rational(1, 2) * base.copy().permute((a, b)).inner,
+            -Rational(1, 2) * base.copy().permute((a, d)).inner,
+            -Rational(1, 2) * base.copy().permute((b, c)).inner,
+            -Rational(1, 2) * base.copy().permute((c, d)).inner,
+            Rational(1, 2) * base.copy().permute((a, b), (c, d)).inner,
+        )
+        # minimize the number of contracted indices
+        target = (i, j, k, l, a, b, c, d)
+        if fully_expand:
+            itmd = ExprContainer(itmd, target_idx=target)
+            itmd = itmd.substitute_contracted().inner
+            contracted = tuple(sorted(
+                [s for s in itmd.atoms(Index) if s not in target],
+                key=sort_idx_canonical
+            ))
+        else:
+            contracted = (m, n, e, f)
+        return ItmdExpr(itmd * S.One / denom, target, contracted)
+
+    def _build_tensor(self, indices) -> Expr:
+        return Amplitude(
+            f"{tensor_names.gs_amplitude}3", indices[4:], indices[:4]
+        )
+
+
+class t1_4(RegisteredIntermediate):
+    """Fourth order MP single amplitude"""
+    _itmd_type = "t_amplitude"
+    _order = 4
+    _default_idx = ("i","a")
+    
+    @cached_member
+    def _build_expanded_itmd(self, fully_expand: bool = True) -> ItmdExpr:
+        i, a = get_symbols('ia')
+        # generate additional contracted indices (2o / 2v)
+        j, k, b, c = get_symbols('jkbc')
+        # other intermediate class instances
+        _t2_1 = self._registry['t_amplitude']['t2_1']
+        _t1_2 = self._registry['t_amplitude']['t1_2']
+        _t1_3 = self._registry['t_amplitude']['t1_3']
+        _t2_3 = self._registry['t_amplitude']['t2_3']
+        _t3_3 = self._registry['t_amplitude']['t3_3']
+        if fully_expand :
+            _t2_1 = _t2_1.expand_itmd
+            _t1_2 = _t1_2.expand_itmd
+            _t1_3 = _t1_3.expand_itmd
+            _t2_3 = _t2_3.expand_itmd
+            _t3_3 = _t3_3.expand_itmd
+        else :
+            _t2_1 = _t2_1.tensor
+            _t1_2 = _t1_2.tensor
+            _t1_3 = _t1_3.tensor
+            _t2_3 = _t2_3.tensor
+            _t3_3 = _t3_3.tensor
+        # build the amplitude
+        denom = Add(orb_energy(i), -orb_energy(a))
+        itmd = S.Zero
+        # - <ib||ja> t^b_j(3)
+        itmd -= (eri((i, b, j, a)) * 
+                 _t1_3(indices=(j, b), wrap_result=False))
+        # + 0.5 * <ja||bc> t^bc_ij(3)
+        itmd += (Rational(1, 2) * eri((j, a, b, c)) * 
+                 _t2_3(indices=(i, j, b, c), wrap_result=False))
+        # + 0.5 * <jk||ib> t^ab_jk(3)
+        itmd += (Rational(1, 2) * eri((j, k, i, b)) * 
+                 _t2_3(indices=(j, k, a, b), wrap_result=False))
+        # + 0.25 * <jk||bc> t^abc_ijk(3)
+        itmd += (Rational(1, 4) * eri((j, k, b, c)) * 
+                 _t3_3(indices=(i, j, k, a, b, c), wrap_result=False))
+        # + 0.25 * <jk||bc> t^a_i(2) * t^bc_jk(1)
+        itmd += (Rational(1, 4) * eri((j, k, b, c)) *
+                 _t1_2(indices=(i, a), wrap_result=False) *
+                 _t2_1(indices=(j, k, b, c), wrap_result=False))
+        # minimize the number of contracted indices
+        target = (i, a)
+        if fully_expand:
+            itmd = ExprContainer(itmd, target_idx=target)
+            itmd = itmd.substitute_contracted().inner
+            contracted = tuple(sorted(
+                [s for s in itmd.atoms(Index) if s not in target],
+                key=sort_idx_canonical
+            ))
+        else:
+            contracted = (j, k, b, c)
+        return ItmdExpr(itmd * S.One / denom, target, contracted)
+    
+    def _build_tensor(self, indices) -> Expr:
+        return Amplitude(
+            f"{tensor_names.gs_amplitude}4", (indices[1],), (indices[0],))
+
+
+class t2_4(RegisteredIntermediate):
+    """Fourth order MP double amplitude"""
+    _itmd_type = "t_amplitude"
+    _order = 4
+    _default_idx = ("i","j","a","b")
+    
+    @cached_member
+    def _build_expanded_itmd(self, fully_expand: bool = True) -> ItmdExpr:
+        i, j, a, b = get_symbols(self.default_idx)
+        # generate additional contracted indices (2o / 2v)
+        k, l, c, d = get_symbols('klcd')
+        # other intermediate class instances
+        _t2_1 = self._registry['t_amplitude']['t2_1']
+        _t2_2 = self._registry['t_amplitude']['t2_2']
+        _t1_3 = self._registry['t_amplitude']['t1_3']
+        _t2_3 = self._registry['t_amplitude']['t2_3']
+        _t3_3 = self._registry['t_amplitude']['t3_3']
+        _t4_3 = self._registry['t_amplitude']['t4_3']
+        if fully_expand : 
+            _t2_1 = _t2_1.expand_itmd
+            _t2_2 = _t2_2.expand_itmd
+            _t1_3 = _t1_3.expand_itmd
+            _t2_3 = _t2_3.expand_itmd
+            _t3_3 = _t3_3.expand_itmd
+            _t4_3 = _t4_3.expand_itmd
+        else :
+            _t2_1 = _t2_1.tensor
+            _t2_2 = _t2_2.tensor
+            _t1_3 = _t1_3.tensor
+            _t2_3 = _t2_3.tensor
+            _t3_3 = _t3_3.tensor
+            _t4_3 = _t4_3.tensor
+        # build the amplitude
+        denom = Add(
+            orb_energy(a), orb_energy(b), -orb_energy(i), -orb_energy(j)
+        )
+        itmd = S.Zero
+        # +(1-P_ij) * <ic||ab> t^c_j(3)
+        ampl = _t1_3(indices=(j, c))
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((i, c, a, b))
+        itmd += Add(base.inner, -base.permute((i, j)).inner)
+        # +(1-P_ab) * <ij||ka> t^b_k(3)
+        ampl = _t1_3(indices=(k, b))
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((i, j, k, a))
+        itmd += Add(base.inner, -base.permute((a, b)).inner)
+        # - 0.5 * <ab||cd> t^cd_ij(3)
+        itmd -= (Rational(1, 2) * eri((a, b, c, d)) *
+                _t2_3(indices=(i, j, c, d), wrap_result=False))
+        # - 0.5 * <ij||kl> t^ab_kl(3)
+        itmd -= (Rational(1, 2) * eri((i, j, k, l)) *
+                 _t2_3(indices=(k, l, a, b), wrap_result=False))
+        # + (1-P_ij)*(1-P_ab) * <kb||jc> t^ac_ik(3)
+        ampl = _t2_3(indices=(i, k, a, c))
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((k, b, j, c))
+        itmd += Add(
+            base.inner,
+            -base.copy().permute((i, j)).inner,
+            -base.copy().permute((a, b)).inner,
+            base.copy().permute((i, j), (a, b)).inner
+        )
+        # + 0.5 * (1-P_ab) * <ka||cd> t^bcd_ijk(3)
+        ampl = _t3_3(indices=(i, j, k, b, c, d))
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((k, a, c, d))
+        itmd += (Rational(1, 2) * base.inner
+                 - Rational(1, 2) * base.copy().permute((a, b)).inner)
+        # + 0.5 * (1-P_ij) <kl||ic> t^abc_jkl(3)
+        ampl = _t3_3(indices=(j, k, l, a, b, c))
+        assert isinstance(ampl, ExprContainer)
+        base = ampl * eri((k, l, i, c))
+        itmd += (Rational(1, 2) * base.inner
+                 - Rational(1, 2) * base.copy().permute((i, j)).inner)
+        # + 0.25 <kl||cd> t^abcd_ijkl(3)
+        itmd += (Rational(1, 4) * eri((k, l, c, d)) *
+                 _t4_3(indices=(i, j, k, l, a, b, c, d), wrap_result=False))
+        # - 0.25 <kl||cd> t^ab_ij(2) t^kl_cd(1)
+        itmd -= (Rational(1, 4) * eri((k, l, c, d)) *
+                 _t2_2(indices=(i, j, a, b), wrap_result=False) *
+                 _t2_1(indices=(k, l, c, d), wrap_result=False))
+        # - 0.25 <kl||cd> t^ab_ij(1) t^kl_cd(2)
+        itmd -= (Rational(1, 4) * eri((k, l, c, d)) *
+                 _t2_1(indices=(i, j, a, b), wrap_result=False) *
+                 _t2_2(indices=(k, l, c, d), wrap_result=False))
+        # minimize the number of contracted indices
+        target = (i, j, a, b)
+        if fully_expand:
+            itmd = ExprContainer(itmd, target_idx=target)
+            itmd = itmd.substitute_contracted().inner
+            contracted = tuple(sorted(
+                [s for s in itmd.atoms(Index) if s not in target],
+                key=sort_idx_canonical
+            ))
+        else:
+            contracted = (k, l, c, d)
+        return ItmdExpr(itmd * S.One / denom, target, contracted)
+    
+    def _build_tensor(self, indices) -> Expr:
+        return Amplitude(
+            f"{tensor_names.gs_amplitude}4", indices[2:], indices[:2]
+        )
+
+# End GP addition
+
 class t2_1_re_residual(RegisteredIntermediate):
     """
     Residual of the first order RE doubles amplitudes.
